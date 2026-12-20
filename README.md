@@ -3,12 +3,15 @@
 Kettu 插件：用个人 API key 查 **OpenCode Go** 套餐 **5H / 1W / 1M** 三个窗口的**用量进度**与**时间进度**。
 不依赖 OpenCode CLI——Kettu 原生「用量」页的 Go 额度只在 OpenCode Agent 里读，主力用其他 Agent 时那张卡片是空的。
 
+**🎉 已在 Kettu Marketplace 上架**：`@mlosun/opencode-go-usage`，当前公开版本 `0.3.1`（审核已通过）。
+
 ## 安装与设置
 
-1. Kettu 市场 › 添加 › **From a folder on this computer** › **Plugin folder** → 选本目录
+1. Kettu 里的市场 › 发现 › 搜「OpenCode Go 用量」→ 安装（开发时改代码则用：市场 › 添加 › **From a folder on this computer** › **Plugin folder** → 选本目录）
 2. 插件页里 secret 设置 **API Key** 粘一把 OpenCode Console 的个人 API key（`oc_sk_` 开头），存系统钥匙串
 
-改完代码在市场里点「从文件夹重载」即可。
+插件安装与市场机制见 Kettu 文档：<https://www.kettu.sh/zh-CN/docs/plugins/>
+从文件夹安装的插件，改完代码在市场里点「从文件夹重载」即可。
 
 ## 你的 key 怎么被对待
 
