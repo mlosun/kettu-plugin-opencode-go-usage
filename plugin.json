@@ -2,8 +2,8 @@
   "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
   "name": "opencode-go-usage",
   "displayName": "OpenCode Go 用量",
-  "version": "0.3.0",
-  "description": "用个人 API key 查 OpenCode Go 套餐 5H / 1W / 1M 三个窗口的用量进度与时间进度。",
+  "version": "0.3.1",
+  "description": "非官方插件：用个人 API key 查 OpenCode Go 套餐 5H / 1W / 1M 三个窗口的用量进度与时间进度。",
   "license": "MIT",
   "extensions": {
     "sh.kettu": {
@@ -13,8 +13,8 @@
         "en": "OpenCode Go usage"
       },
       "description": {
-        "zh-CN": "查 OpenCode Go 套餐三个窗口的用量与时间进度，不依赖 opencode CLI。",
-        "en": "Checks OpenCode Go usage and time progress for the 5H, 1W and 1M windows without the opencode CLI."
+        "zh-CN": "非官方插件：查 OpenCode Go 套餐三个窗口的用量与时间进度，不依赖 opencode CLI。",
+        "en": "Unofficial plugin: checks OpenCode Go usage and time progress for the 5H, 1W and 1M windows without the opencode CLI."
       },
       "script": "./sh.kettu/main.js",
       "api": 1,

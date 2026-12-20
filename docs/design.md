@@ -48,7 +48,8 @@ Kettu 原生「用量」页的 Go 额度卡片只在 OpenCode Agent 里读（跑
 
 ## 实现
 
-- `plugin.json`：权限 `network:opencode.ai`；必填 secret 设置 `key`；视图 `usage` / `usage-page`
+- `plugin.json`：权限 `network:opencode.ai`；必填 secret 设置 `key`；视图 `usage` / `usage-page`；描述标注非官方
+- `assets/icon.png`：OpenCode 官方品牌页的方形头像素材（1024px，深色底），原样使用
 - `sh.kettu/main.js`：上半纯函数（解析、时间进度、文案、行数据），下半取数与事件接线，只有 `view.data` 一个监听。
   `exports.__internals` 只给测试调用。
 - `test/main.test.mjs`：假 `kettu` 直接 require 脚本；`npm test` 19 条

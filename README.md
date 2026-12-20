@@ -65,6 +65,11 @@ npm test            # node --test test/：假 kettu 驱动 main.js
 - 设计：[`docs/design.md`](docs/design.md)
 - 界面草图：`docs/demo/opencode-go-usage-demo.html`（浏览器直接打开）
 
+## 非官方声明与图标
+
+非官方第三方插件，与 OpenCode / Anomaly 无关。图标取自 OpenCode 官方品牌页的方形头像素材（`opencode-avatar-dark-1024.png`），
+按其品牌指南原样使用（未改色、未加字）；品牌指南见 <https://opencode.ai/zh/brand>。
+
 ## 许可
 
 插件代码 MIT，见 [`LICENSE`](LICENSE)；`index.d.ts` 来自 Kettu `packages/plugin-api`，同为 MIT 许可。
