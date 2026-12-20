@@ -1,0 +1,67 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+  "name": "opencode-go-usage",
+  "displayName": "OpenCode Go 用量",
+  "version": "0.3.0",
+  "description": "用个人 API key 查 OpenCode Go 套餐 5H / 1W / 1M 三个窗口的用量进度与时间进度。",
+  "license": "MIT",
+  "extensions": {
+    "sh.kettu": {
+      "format": 1,
+      "title": {
+        "zh-CN": "OpenCode Go 用量",
+        "en": "OpenCode Go usage"
+      },
+      "description": {
+        "zh-CN": "查 OpenCode Go 套餐三个窗口的用量与时间进度，不依赖 opencode CLI。",
+        "en": "Checks OpenCode Go usage and time progress for the 5H, 1W and 1M windows without the opencode CLI."
+      },
+      "script": "./sh.kettu/main.js",
+      "api": 1,
+      "permissions": [
+        "network:opencode.ai"
+      ],
+      "settings": [
+        {
+          "key": "key",
+          "type": "secret",
+          "title": {
+            "zh-CN": "API Key",
+            "en": "API Key"
+          },
+          "description": {
+            "zh-CN": "OpenCode Console 的个人 API key（oc_sk_ 开头），只存在系统钥匙串里。",
+            "en": "Personal OpenCode Console API key (starts with oc_sk_), kept in the system key store."
+          },
+          "required": true
+        }
+      ],
+      "views": [
+        {
+          "id": "usage",
+          "kind": "list",
+          "title": {
+            "zh-CN": "OpenCode Go 用量",
+            "en": "OpenCode Go usage"
+          },
+          "description": {
+            "zh-CN": "5H / 1W / 1M 三个窗口的用量与时间进度",
+            "en": "Usage and time progress for the 5H, 1W and 1M windows"
+          },
+          "icon": "list",
+          "pane": true
+        },
+        {
+          "id": "usage-page",
+          "kind": "list",
+          "title": {
+            "zh-CN": "OpenCode Go 用量",
+            "en": "OpenCode Go usage"
+          },
+          "icon": "list",
+          "page": true
+        }
+      ]
+    }
+  }
+}

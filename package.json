@@ -1,0 +1,11 @@
+{
+  "name": "kettu-plugin-opencode-go-usage",
+  "version": "0.3.0",
+  "private": true,
+  "scripts": {
+    "typecheck": "npx --yes --package typescript tsc --noEmit",
+    "test": "node --test test/"
+  },
+  "license": "MIT",
+  "description": "Kettu 插件：用个人 API key 查 OpenCode Go 套餐用量与时间进度"
+}

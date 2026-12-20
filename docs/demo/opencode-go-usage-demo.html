@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenCode Go 用量插件 · 界面草图</title>
+<style>
+  :root{
+    --bg:#15161a; --panel:#1c1e23; --card:#212429; --text:#e8e9ec; --text2:#a9adb5; --text3:#7d828a;
+    --line:rgba(255,255,255,.08); --hover:rgba(255,255,255,.05);
+    --accent:#5b8cff; --success:#39b57a; --warning:#e2a63b; --danger:#e0645a;
+    --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;padding:32px 28px 64px;background:var(--bg);color:var(--text);
+    font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif}
+  h1{font-size:20px;font-weight:600;margin:0 0 6px}
+  h2{font-size:15px;font-weight:600;margin:0 0 4px}
+  h2 code,p code,td code{font:12px var(--mono);background:rgba(255,255,255,.07);padding:1px 5px;border-radius:5px}
+  p{margin:0;color:var(--text2)}
+  .lead{max-width:860px;margin-bottom:28px}
+  .block{max-width:900px;margin:0 0 34px}
+  .where{font-size:12.5px;color:var(--text3);margin:0 0 12px}
+  .row2{display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start}
+
+  /* ---- Kettu 视图组件的样子（按 plugin-views.css 复刻） ---- */
+  .kpv{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;
+    display:flex;flex-direction:column;color:var(--text)}
+  .kpv-bar{display:flex;align-items:center;gap:6px;height:32px;padding:0 8px 0 14px;
+    border-bottom:1px solid var(--line);font-size:12.5px;color:var(--text3)}
+  .kpv-scope{flex:1;display:flex;align-items:center;gap:0;overflow:hidden;white-space:nowrap}
+  .kpv-scope span+span::before{content:"·";margin:0 8px}
+  .kpv-btn{background:none;border:0;color:var(--text3);cursor:pointer;font:inherit;
+    display:inline-flex;align-items:center;gap:5px;padding:4px 6px;border-radius:6px}
+  .kpv-btn:hover{background:var(--hover);color:var(--text)}
+  .kpv-list{list-style:none;margin:0;padding:0}
+  .kpv-row{display:flex;align-items:stretch;border-bottom:1px solid var(--line);position:relative}
+  .kpv-row:last-child{border-bottom:0}
+  .kpv-row:hover{background:var(--hover)}
+  .kpv-row__main{flex:1;display:flex;gap:10px;align-items:flex-start;min-width:0;
+    padding:10px 14px;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
+  .kpv-icon{flex:none;margin-top:2px;color:var(--text2);width:16px;height:16px}
+  .kpv-row__text{flex:1;display:flex;flex-direction:column;gap:1px;min-width:0}
+  .kpv-row__title{display:flex;align-items:center;gap:6px;font-size:13.5px;font-weight:500;line-height:20px}
+  .kpv-row__sub{font-size:12.5px;line-height:18px;color:var(--text3);
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .kpv-row__end{flex:none;align-self:center;font-size:13px;color:var(--text3);
+    font-variant-numeric:tabular-nums}
+  .kpv-badge{font-size:11px;line-height:16px;padding:1px 6px;border-radius:999px;white-space:nowrap}
+  .kpv-badge.success{background:rgba(57,181,122,.16);color:var(--success)}
+  .kpv-badge.warning{background:rgba(226,166,59,.16);color:var(--warning)}
+  .kpv-badge.danger{background:rgba(224,100,90,.16);color:var(--danger)}
+  .kpv-foot{display:flex;flex-wrap:wrap;gap:8px;padding:12px 14px 16px;border-top:1px solid var(--line)}
+  .btn{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:8px;
+    border:1px solid var(--line);background:var(--card);color:var(--text);font:13px/1.2 inherit;cursor:pointer}
+  .btn:hover{border-color:rgba(255,255,255,.2)}
+  .btn.primary{background:var(--accent);border-color:transparent;color:#fff}
+  /* detail */
+  .kpv-detail{padding:16px 14px 8px;display:flex;flex-direction:column;gap:16px}
+  .kpv-detail__title{font-size:17px;font-weight:500;line-height:24px}
+  .kpv-detail__sub{font-size:13px;color:var(--text3)}
+  .kpv-facts{display:grid;grid-template-columns:minmax(80px,32%) minmax(0,1fr);gap:8px 16px;
+    margin:0;font-size:13px;line-height:18px}
+  .kpv-facts dt{color:var(--text3)}
+  .kpv-facts dd{margin:0}
+  .kpv-facts dd.mono{font-family:var(--mono);font-size:12px}
+
+  /* 侧边面板外壳 */
+  .pane{width:360px}
+  .pane .kpv{height:352px}
+  .page{width:520px}
+  /* 插件页外壳 */
+  .plug-page{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;
+    width:520px}
+  .plug-title{display:flex;align-items:center;gap:10px;margin-bottom:4px}
+  .plug-tile{width:26px;height:26px;border-radius:7px;background:linear-gradient(135deg,#5b8cff,#8f5bff);
+    display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;color:#fff}
+  .plug-name{font-size:16px;font-weight:600}
+  .plug-status{font-size:12.5px;color:var(--text3);margin:0 0 14px 36px}
+  .sec-label{font-size:12px;color:var(--text3);text-transform:none;margin:14px 0 6px}
+  .plug-actions{display:flex;gap:8px;margin-top:10px}
+
+  /* Search 弹窗 + toast */
+  .search{width:440px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px}
+  .search__input{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:9px;
+    background:var(--card);color:var(--text3);font-size:13px}
+  .search__group{font-size:11.5px;color:var(--text3);padding:9px 10px 4px}
+  .search__row{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;font-size:13px}
+  .search__row.sel{background:rgba(91,140,255,.16)}
+  .search__row .end{margin-left:auto;font-size:11.5px;color:var(--text3)}
+  .toast{width:440px;margin-top:10px;padding:10px 14px;border-radius:10px;background:var(--card);
+    border:1px solid var(--line);box-shadow:0 8px 24px rgba(0,0,0,.35);font-size:13px}
+  .toast small{display:block;color:var(--text3);font-size:11.5px;margin-bottom:3px}
+
+  pre.tool{margin:0;padding:12px 14px;border-radius:10px;background:var(--panel);
+    border:1px solid var(--line);font:12px/1.6 var(--mono);color:var(--text2);white-space:pre-wrap}
+
+  table{border-collapse:collapse;width:100%;font-size:12.5px}
+  th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+  th{color:var(--text3);font-weight:500}
+  td{color:var(--text2)}
+  td:first-child{color:var(--text)}
+  .note{font-size:12px;color:var(--text3);margin-top:8px}
+</style>
+</head>
+<body>
+
+<h1>OpenCode Go 用量插件 · 界面草图</h1>
+<p class="lead">
+  下面全是<b>示意数据</b>（不是真实额度）。真实数字来自 <code>GET https://opencode.ai/zen/go/v1/usage</code>（Bearer key，key 粘在插件设置的 secret 项里）。
+  三个窗口 5H / 1W / 1M 各自显示<b>时间进度</b>（窗口过了多久）和<b>用量进度</b>（额度用了多少）。就一屏，没有二级页面、没有按钮、也没有给 agent 的工具。
+</p>
+
+<section class="block">
+  <h2>① 会话侧边面板（视图 <code>usage</code>，<code>pane: true</code>）</h2>
+  <p class="where">入口：会话右侧面板顶部的面板列表 →「插件」分组 →「OpenCode Go 用量」；也可以从插件页的「打开」按钮跳到这。</p>
+  <div class="row2">
+    <div class="pane">
+      <div class="kpv" id="paneView"></div>
+    </div>
+  </div>
+  <p class="note">行不可点。右上角 ⟳ 是 Kettu 视图自带的刷新（每次点都真查接口），插件里不放自己的按钮。</p>
+</section>
+
+<section class="block">
+  <h2>② 插件自己的页面（视图 <code>usage-page</code>，<code>page: true</code>）</h2>
+  <p class="where">入口：市场 › 已安装 › 点「OpenCode Go 用量」；或 ⌘K 搜设置项标题「API Key」直接跳过来。设置项也在这页。</p>
+  <div class="plug-page">
+    <div class="plug-title"><div class="plug-tile">G</div><div class="plug-name">OpenCode Go 用量</div></div>
+    <p class="plug-status">月额度 37%（<code>status.set</code> 那一行）</p>
+    <div class="sec-label">状态</div>
+    <div class="kpv" style="height:auto">
+      <div class="kpv-bar"><div class="kpv-scope"><span>套餐额度</span><span>OpenCode Go</span></div></div>
+      <ul class="kpv-list">
+        <li class="kpv-row"><div class="kpv-row__main" style="cursor:default">
+          <svg class="kpv-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          <span class="kpv-row__text">
+            <span class="kpv-row__title"><span>5 小时</span><span class="kpv-badge success">正常</span></span>
+            <span class="kpv-row__sub">时间 55% · 重置还剩 2 小时 15 分</span>
+          </span>
+          <span class="kpv-row__end">用量 12%</span>
+        </div></li>
+        <li class="kpv-row"><div class="kpv-row__main" style="cursor:default">
+          <svg class="kpv-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/></svg>
+          <span class="kpv-row__text">
+            <span class="kpv-row__title"><span>每周</span><span class="kpv-badge success">正常</span></span>
+            <span class="kpv-row__sub">时间 89% · 重置还剩 19 小时</span>
+          </span>
+          <span class="kpv-row__end">用量 32%</span>
+        </div></li>
+        <li class="kpv-row"><div class="kpv-row__main" style="cursor:default">
+          <svg class="kpv-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 20V6M4 20h16M8 17V9M12 17v-5M16 17v-8"/></svg>
+          <span class="kpv-row__text">
+            <span class="kpv-row__title"><span>每月</span><span class="kpv-badge success">正常</span></span>
+            <span class="kpv-row__sub">时间 23% · 重置还剩 23 天 20 小时</span>
+          </span>
+          <span class="kpv-row__end">用量 37%</span>
+        </div></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="block">
+  <h2>这些分别放在哪</h2>
+  <table>
+    <thead><tr><th>位置</th><th>插件里怎么声明</th><th>你从哪进去</th></tr></thead>
+    <tbody>
+      <tr><td>① 侧边面板</td><td>视图 <code>usage</code>，<code>pane: true</code></td><td>会话右侧面板的面板列表 →「插件」分组</td></tr>
+      <tr><td>② 插件主页</td><td>视图 <code>usage-page</code>，<code>page: true</code></td><td>市场 › 已安装 › 点插件；或 ⌘K 搜设置项「API Key」</td></tr>
+      <tr><td>status 一行</td><td><code>status.set('月额度 37%')</code></td><td>插件名下面（市场/插件页）</td></tr>
+    </tbody>
+  </table>
+  <p class="note">徽标阈值：用量 ≥80% 显示 <span class="kpv-badge warning">预警</span>，100% 显示 <span class="kpv-badge danger">已用尽</span>；接口失败时保留上次结果并在副标题标「上次查询：x 分钟前」。</p>
+</section>
+
+<script>
+const DATA = {
+  windows: [
+    { id: 'r', title: '5 小时', used: 12, timePct: 55, resetLabel: '重置还剩 2 小时 15 分', reset: '2026-12-20T14:15:00+08:00', tone: 'success', badge: '正常' },
+    { id: 'w', title: '每周', used: 32, timePct: 89, resetLabel: '重置还剩 19 小时', reset: '2026-12-21T08:00:00+08:00', tone: 'success', badge: '正常' },
+    { id: 'M', title: '每月', used: 37, timePct: 23, resetLabel: '重置还剩 23 天 20 小时', reset: '2027-01-13T08:00:00+08:00', tone: 'success', badge: '正常' },
+  ],
+};
+const ICON = {
+  r: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  w: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>',
+  M: '<path d="M4 20V6M4 20h16M8 17V9M12 17v-5M16 17v-8"/>',
+};
+const svg = (body) => `<svg class="kpv-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">${body}</svg>`;
+
+document.getElementById('paneView').innerHTML = `
+  <div class="kpv-bar">
+    <div class="kpv-scope"><span>套餐额度</span><span>OpenCode Go</span></div>
+    <button class="kpv-btn" title="刷新">⟳</button>
+  </div>
+  <ul class="kpv-list">${DATA.windows.map((w) => `
+    <li class="kpv-row"><div class="kpv-row__main">
+      ${svg(ICON[w.id])}
+      <span class="kpv-row__text">
+        <span class="kpv-row__title"><span>${w.title}</span><span class="kpv-badge ${w.tone}">${w.badge}</span></span>
+        <span class="kpv-row__sub">时间 ${w.timePct}% · ${w.resetLabel}</span>
+      </span>
+      <span class="kpv-row__end">用量 ${w.used}%</span>
+    </div></li>`).join('')}
+  </ul>`;
+</script>
+</body>
+</html>
