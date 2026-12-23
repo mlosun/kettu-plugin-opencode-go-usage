@@ -160,6 +160,9 @@ function timeProgress(id, resetsAt, now) {
 /** @typedef {{ text: string, tone: 'success' | 'warning' | 'danger' }} Badge */
 /** @typedef {import('../index').ViewRow} ViewRow */
 /** @typedef {import('../index').ListViewData} ListViewData */
+/** @typedef {import('../index').ExternalQuotaCardInput} ExternalQuotaCardInput */
+/** @typedef {import('../index').ExternalQuotaWindow} ExternalQuotaWindow */
+/** @typedef {import('../index').ExternalQuotaResponse} ExternalQuotaResponse */
 
 /**
  * 徽标：用量到 / 超过 100% 或 status 不是 ok / warning → 已用尽；≥80 → 预警；否则正常。
@@ -262,6 +265,59 @@ function listData(snapshot, now) {
     rows: rowsOf(snapshot, now),
     empty: { title: '查不到用量', description: snapshot.error ?? '稍后再试' },
   }
+}
+
+// ---------- 原生套餐额度卡片 ----------
+
+/**
+ * 与徽标同一口径映射成 Kettu 原生额度状态：danger → reached，warning → warning，其余 ok。
+ * @param {number} percent
+ * @param {string | null} status
+ * @returns {'ok' | 'warning' | 'reached'}
+ */
+function quotaStateOf(percent, status) {
+  const tone = badgeOf(percent, status).tone
+  if (tone === 'danger') return 'reached'
+  if (tone === 'warning') return 'warning'
+  return 'ok'
+}
+
+/**
+ * 快照 → `quota.read` 响应（schema v1）。成功 ready；失败有缓存 stale（沿用缓存 limits 与时间）；
+ * 失败无缓存 error（空 limits，observedAt 用 now）。永不抛错。
+ * @param {Snapshot} snapshotValue
+ * @param {number} now
+ * @returns {ExternalQuotaResponse}
+ */
+function quotaResponse(snapshotValue, now) {
+  const observedAt = snapshotValue.fetchedAt ?? now
+  const error = snapshotValue.error
+  const stale = error !== null && snapshotValue.fetchedAt !== null && snapshotValue.windows.length > 0
+  /** @type {'ready' | 'stale' | 'error'} */
+  const state = error === null ? 'ready' : stale ? 'stale' : 'error'
+  /** @type {ExternalQuotaWindow[]} */
+  const limits =
+    error !== null && !stale
+      ? []
+      : snapshotValue.windows.map((win) => ({
+          window: win.id,
+          label: TITLES[win.id],
+          usedPercent: win.percent,
+          resetsAt: win.resetsAt,
+          state: quotaStateOf(win.percent, win.status),
+          observedAt,
+        }))
+  /** @type {ExternalQuotaCardInput} */
+  const card = {
+    id: 'opencode-go',
+    title: 'OpenCode Go',
+    brand: 'opencode',
+    limits,
+    state,
+    observedAt,
+  }
+  if (error !== null) card.error = error
+  return { version: 1, cards: [card] }
 }
 
 // ---------- 取数与缓存 ----------
@@ -378,6 +434,23 @@ async function reportStatus(snapshotValue) {
 kettu.on('view.data', async ({ view }) => {
   if (view !== 'usage' && view !== 'usage-page') return undefined
   return listData(await snapshot(), Date.now())
+})
+
+kettu.on('quota.read', async (payload) => {
+  const now = typeof payload?.now === 'number' && Number.isFinite(payload.now) ? payload.now : Date.now()
+  /** @type {Snapshot} */
+  let value
+  try {
+    value = await loadUsage()
+  } catch {
+    value = { windows: [], fetchedAt: null, error: '查不到用量，稍后再试' }
+  }
+  try {
+    await reportStatus(value)
+  } catch {
+    // status 行只是附带信息，失败不影响额度卡片
+  }
+  return quotaResponse(value, now)
 })
 
 exports.__internals = {

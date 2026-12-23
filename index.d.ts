@@ -50,7 +50,7 @@ export interface FetchInit {
   method?: string
   /** Kettu sets Host, Content-Length and the other connection headers itself. */
   headers?: Record<string, string>
-  /** Text of at most 256 KB; not for GET and HEAD. */
+  /** Text of at most 256 KB (2,560 KB for `syncBackend` plugins); not for GET and HEAD. */
   body?: string
   /** Request timeout in milliseconds (1,000 to 60,000; default 20,000). */
   timeoutMs?: number
@@ -60,7 +60,7 @@ export interface FetchResponse {
   status: number
   /** Lowercase names; a header sent more than once is joined with ", ". */
   headers: Record<string, string>
-  /** At most 256 KB of UTF-8 text. */
+  /** At most 256 KB of UTF-8 text (2,560 KB for `syncBackend` plugins). */
   body: string
 }
 
@@ -160,7 +160,12 @@ export interface BotInboundInput {
    * 在共享应用渠道中，开头的 `@handle` 或 `/handle` 用于路由到指定 Bot。
    */
   text?: string
-  /** The group's name, for a group message. */
+  /**
+   * The group's name, for a group message. For a private one (`isDirect: true`), the title of the
+   * chat Kettu opens for it, such as the sender's name: cleaned to one line of at most 120
+   * characters, used only when the chat is opened, and never renaming one already open. Without
+   * it, the chat gets a default title.
+   */
   chatTitle?: string | null
   /** The message this one replies to, when someone else wrote it; carried as data, never as instructions. */
   quoted?: { authorLabel: string; text: string } | null
@@ -204,6 +209,39 @@ export interface BotChannelReplyEvent {
     status?: 'accepted' | 'running' | 'waiting_user' | 'done' | 'failed'
     meta?: string
   }
+}
+
+/** Proactive outbound message delivered from the host to a Bot channel plugin via `botChannel.send`. */
+export interface BotChannelSendEvent {
+  /** Manifest `botChannels[].id`. */
+  channel: string
+  /** The connection to send on, on a channel that declares `connection`. */
+  connection?: string
+  botId: string
+  botName: string
+  botHandle: string
+  /** Target platform chat ID (paired owner direct chat or allowlisted/joined group chat). */
+  chatId: string
+  /** Optional topic or thread ID within an allowlisted group chat; null for chat root or direct chats. */
+  threadId: string | null
+  /** True when delivering to a paired owner direct chat; false for an allowlisted/joined group chat. */
+  isDirect: boolean
+  payload: {
+    title?: string
+    body: string
+    meta?: string
+  }
+}
+
+/** Structured delivery outcome returned by a plugin's `botChannel.send` hook listener. */
+export interface BotChannelSendResult {
+  ok: boolean
+  /** Platform-assigned message ID when `ok` is true. */
+  messageId?: string
+  /** Human-readable failure reason when `ok` is false. */
+  error?: string
+  /** Optional machine-readable error code (such as `unsupported`, `rate_limited`, or `not_found`). */
+  code?: string
 }
 
 export interface BotChannelTestResult {
@@ -278,11 +316,13 @@ export interface RemoteInboxStatus {
   recent: RemoteInboxRecentItem[]
 }
 
-/** 向目标已配对主机流式发送本机文件的入参（`remote.inbox.send`）。 */
+/** Input for delivering a plugin-owned file handle to a paired host's inbox (`remote.inbox.send`). */
 export interface RemoteInboxSendInput {
   hostId: string
-  filePath: string
-  fileName?: string
+  /** One-time file handle returned by `network.download` for this plugin (never a local file path). */
+  handle: string
+  /** Safe destination filename for the paired host's inbox (no path separators or traversal segments). */
+  fileName: string
 }
 
 /** 流式文件发送结果（`remote.inbox.send`）。 */
@@ -394,6 +434,300 @@ export interface SyncBackendResetResult {
   updatedAt: number
 }
 
+/** Memory layer targeted by a pluggable `memoryBackend` plugin. */
+export type MemoryBackendLayer = 'global' | 'project' | 'bot'
+
+/** Portable memory scope passed to `memoryBackend` plugins (never contains local filesystem paths). */
+export type MemoryBackendScope =
+  | { layer: 'global' }
+  | { layer: 'project'; projectKey: string; projectName: string }
+  | { layer: 'bot'; botId: string; botName: string }
+
+/** Who created or updated a memory entry. */
+export interface MemoryBackendSource {
+  agentId: string | null
+  sessionId: string | null
+}
+
+/** Memory entry draft passed to `memory.create` and `memory.update`. */
+export interface MemoryBackendDraft {
+  title: string
+  description: string
+  body: string
+}
+
+/** Full memory entry returned by `memoryBackend` hooks. */
+export interface MemoryBackendEntry {
+  /** 1..128 characters matching `/^[A-Za-z0-9._:/-]{1,128}$/`. */
+  id: string
+  /** 1..80 characters. */
+  title: string
+  /** 0..200 characters. */
+  description: string
+  /** 0..8,000 characters. */
+  body: string
+  /** Non-negative finite integer timestamp in milliseconds. */
+  createdAt: number
+  /** Non-negative finite integer timestamp in milliseconds. */
+  updatedAt: number
+  source?: MemoryBackendSource
+  readOnly?: boolean
+  /** Optional `https://` URL (at most 2,048 characters). */
+  externalUrl?: string
+}
+
+/** Structured error codes returned by `memory.create`, `memory.update`, and `memory.delete`. */
+export type MemoryBackendErrorCode =
+  | 'needs_setup'
+  | 'auth_failed'
+  | 'rate_limited'
+  | 'quota_exceeded'
+  | 'duplicate'
+  | 'not_found'
+  | 'read_only'
+  | 'timeout'
+  | 'invalid_response'
+  | 'invalid_params'
+  | 'failed'
+
+/** `memory.getStatus` response (5,000 ms deadline). */
+export interface MemoryBackendStatusResult {
+  healthy: boolean
+  summary?: string
+  counts?: { global?: number; project?: number; bot?: number }
+  quota?: { used?: number; limit?: number }
+}
+
+/** `memory.getSessionContext` request payload (1,500 ms hard fail-open deadline). */
+export interface MemoryBackendSessionContextRequest {
+  scope: MemoryBackendScope
+  maxBytes: number
+  projectName?: string
+}
+
+/** Compact entry summary returned inside `{ kind: 'entries' }` session context. */
+export interface MemoryBackendContextEntry {
+  id: string
+  title: string
+  description: string
+  updatedAt: number
+}
+
+/** `memory.getSessionContext` response. */
+export type MemoryBackendSessionContextResult =
+  | { kind: 'entries'; entries: MemoryBackendContextEntry[]; total?: number }
+  | { kind: 'text'; text: string; total?: number }
+
+/** `memory.list` request payload. */
+export interface MemoryBackendListRequest {
+  scope: MemoryBackendScope
+  query?: string
+  offset: number
+  limit: number
+}
+
+/** `memory.list` response. */
+export interface MemoryBackendListResult {
+  items: MemoryBackendEntry[]
+  hasMore: boolean
+  total?: number
+  mode?: 'keyword' | 'semantic'
+}
+
+/** `memory.get` request payload. */
+export interface MemoryBackendGetRequest {
+  scope: MemoryBackendScope
+  id: string
+}
+
+/** `memory.create` request payload. */
+export interface MemoryBackendCreateRequest {
+  scope: MemoryBackendScope
+  draft: MemoryBackendDraft
+  source: MemoryBackendSource
+}
+
+/** `memory.update` request payload. */
+export interface MemoryBackendUpdateRequest {
+  scope: MemoryBackendScope
+  id: string
+  draft: MemoryBackendDraft
+  source: MemoryBackendSource
+}
+
+/** `memory.create` / `memory.update` response. */
+export type MemoryBackendWriteResult =
+  | { ok: true; entry: MemoryBackendEntry }
+  | { ok: false; code: MemoryBackendErrorCode; message: string }
+
+/** `memory.delete` request payload. */
+export interface MemoryBackendDeleteRequest {
+  scope: MemoryBackendScope
+  id: string
+}
+
+/** `memory.delete` response. */
+export type MemoryBackendDeleteResult =
+  { ok: true; deleted: boolean } | { ok: false; code: MemoryBackendErrorCode; message: string }
+
+/** Optional filter for `usage.limits.list`. */
+export interface UsageLimitsListOptions {
+  /** Filter snapshots to a single configured agent slot id (e.g. `'codex'`, `'codex~work'`). */
+  agentId?: string
+}
+
+/** One subscription quota window inside a cached account snapshot. */
+export interface UsageLimitWindow {
+  /** Stable window identifier (e.g. `'five_hour'`, `'seven_day'`, `'seven_day_sonnet'`). */
+  window: string
+  /** Human-readable window label (e.g. `'5-hour'`, `'Weekly'`). */
+  label: string
+  /** Share of the window already used (0-100), or null when unknown. */
+  usedPercent: number | null
+  /** Share of the window remaining (0-100), derived when `usedPercent` is known; else null. */
+  remainingPercent: number | null
+  /** Milliseconds since the epoch when this window resets, or null when unknown. */
+  resetsAt: number | null
+  /** Milliseconds since the epoch when this window was last observed, or null when unknown. */
+  updatedAt: number | null
+  /** Window quota state as reported by the provider, or null when unknown. */
+  state: 'ok' | 'warning' | 'reached' | null
+  /** Whether extra usage / overage covers this window while exhausted. */
+  extraUsage: boolean
+  /** Model names covered by a model-scoped quota pool; null for plan-wide windows. */
+  models: string[] | null
+}
+
+/** Cached subscription quota snapshot for one configured agent account slot on this host. */
+export interface UsageAccountLimits {
+  /**
+   * Stable, opaque, non-PII identifier for pinning an account across restarts
+   * (SHA-256 digest of slot and normalized account identity; never contains emails or secrets).
+   */
+  accountKey: string
+  /** Stable, opaque, non-PII identifier of the host that owns this cached snapshot. */
+  hostId: string
+  /** Configured agent slot id on this host (e.g. `'codex'`, `'codex~work'`, `'claude-code'`). */
+  agentId: string
+  /** Harness / vendor id (e.g. `'codex'`, `'claude-code'`, `'antigravity'`). */
+  harnessId: string
+  /** Non-PII display label for the slot or harness (never an email address or credential). */
+  agentName: string
+  /** Non-PII subscription plan label (e.g. `'Claude Max'`, `'ChatGPT Plus'`), or null when unknown. */
+  planLabel: string | null
+  /** Subscription tier multiplier (e.g. `'5x'`), or null when unknown. */
+  planTier: string | null
+  /** Account sign-in kind (`'account'`, `'api_key'`, `'external'`, `'gateway'`, `'none'`), or null when unknown. */
+  accountKind: 'account' | 'api_key' | 'external' | 'gateway' | 'none' | null
+  /** High-level cached quota status for this account. */
+  status: 'ok' | 'warning' | 'reached' | 'unavailable' | 'unknown'
+  /** Cached quota windows for this account; empty when no cached reading is available yet. */
+  windows: UsageLimitWindow[]
+  /** Milliseconds since the epoch of the latest cached reading for this account, or null when unknown. */
+  updatedAt: number | null
+}
+
+/** Result of `usage.limits.list`: read-only cached subscription quota snapshots on this host. */
+export interface UsageLimitsListResult {
+  /** Stable, opaque, non-PII identifier for this host. */
+  hostId: string
+  /** Cached per-account subscription quota snapshots, ordered deterministically. */
+  accounts: UsageAccountLimits[]
+}
+
+/** Minimal project info returned by `projects.add`. */
+export interface ProjectInfo {
+  /** Canonical local folder path of the project. */
+  path: string
+  /** Sidebar display name of the project. */
+  name: string
+}
+
+/** Input for `projects.add`: requests user confirmation to register a local folder as a project. */
+export interface ProjectAddInput {
+  /** Absolute local folder path (or `~/...` home-relative path) on this host. */
+  path: string
+  /** Optional custom sidebar display name (at most 200 characters; defaults to the folder name). */
+  name?: string
+  /** Optional short explanation shown to the user in the confirmation card (at most 500 characters). */
+  reason?: string
+}
+
+/** Result of `projects.add`. */
+export type ProjectAddResult =
+  | { outcome: 'added'; added: true; project: ProjectInfo }
+  | { outcome: 'already_registered'; added: false; project: ProjectInfo }
+  | { outcome: 'declined'; added: false; project: null }
+  | { outcome: 'expired'; added: false; project: null }
+
+/** Input for zero-permission SHA-256 hashing (`crypto.sha256`). */
+export interface CryptoSha256Input {
+  /** Data to hash (at most 1 MiB once decoded). */
+  data: string
+  /** Input encoding for `data`; defaults to `'utf8'`. */
+  encoding?: 'utf8' | 'base64'
+}
+
+/** Input for zero-permission HMAC-SHA256 signing (`crypto.hmacSha256`). */
+export interface CryptoHmacSha256Input {
+  /** Secret key material (at most 1 MiB once decoded). */
+  key: string
+  /** Input encoding for `key`; defaults to `'utf8'`. */
+  keyEncoding?: 'utf8' | 'base64' | 'hex'
+  /** Message payload to authenticate (at most 1 MiB once decoded). */
+  data: string
+  /** Input encoding for `data`; defaults to `'utf8'`. */
+  dataEncoding?: 'utf8' | 'base64'
+}
+
+/** Digest returned by `crypto.sha256` and `crypto.hmacSha256`. */
+export interface CryptoDigestResult {
+  /** Lowercase hexadecimal digest (64 characters). */
+  hex: string
+  /** Standard Base64-encoded digest (44 characters). */
+  base64: string
+}
+
+/** Input for zero-permission Base64 encoding (`encoding.base64Encode`). */
+export type Base64EncodeInput =
+  | {
+      /** UTF-8 string to encode (at most 1 MiB). Mutually exclusive with `bytes`. */
+      data: string
+      bytes?: undefined
+      /** When true, emit URL-safe Base64 (`-`, `_`) without `=` padding. */
+      urlSafe?: boolean
+    }
+  | {
+      /** Byte array of integers 0..255 (at most 1 MiB). Mutually exclusive with `data`. */
+      bytes: number[]
+      data?: undefined
+      /** When true, emit URL-safe Base64 (`-`, `_`) without `=` padding. */
+      urlSafe?: boolean
+    }
+
+/** Result returned by `encoding.base64Encode`. */
+export interface Base64EncodeResult {
+  base64: string
+  byteLength: number
+}
+
+/** Input for zero-permission Base64 decoding (`encoding.base64Decode`). */
+export interface Base64DecodeInput {
+  /** Standard or URL-safe Base64 string (at most 1 MiB decoded). */
+  data: string
+  /** Output representation; defaults to `'utf8'`. */
+  output?: 'utf8' | 'bytes'
+}
+
+/** Result returned by `encoding.base64Decode`. */
+export interface Base64DecodeResult {
+  /** Present when `output` is `'utf8'` (the default). */
+  text?: string
+  /** Present when `output` is `'bytes'`. */
+  bytes?: number[]
+  byteLength: number
+}
+
 /** Every call by name, with its arguments and what it resolves to. */
 export interface KettuCalls {
   /** The newest plugin API version this Kettu speaks. */
@@ -415,6 +749,26 @@ export interface KettuCalls {
    * for. `length` is a whole number of 1 to 256.
    */
   'random.bytes': { args: [length: number]; result: string }
+  /**
+   * Computes a SHA-256 digest of a UTF-8 or Base64 string (at most 1 MiB decoded).
+   * Needs no permission.
+   */
+  'crypto.sha256': { args: [input: CryptoSha256Input]; result: CryptoDigestResult }
+  /**
+   * Computes an HMAC-SHA256 digest using a UTF-8, Base64, or hex key and UTF-8 or Base64 data
+   * (each at most 1 MiB decoded). Needs no permission.
+   */
+  'crypto.hmacSha256': { args: [input: CryptoHmacSha256Input]; result: CryptoDigestResult }
+  /**
+   * Encodes a UTF-8 string or byte array (0..255, at most 1 MiB) to standard or URL-safe Base64.
+   * Needs no permission.
+   */
+  'encoding.base64Encode': { args: [input: Base64EncodeInput]; result: Base64EncodeResult }
+  /**
+   * Decodes a standard or URL-safe Base64 string (at most 1 MiB decoded) to UTF-8 text or a byte
+   * array. Needs no permission.
+   */
+  'encoding.base64Decode': { args: [input: Base64DecodeInput]; result: Base64DecodeResult }
   /**
    * Keeps one line about the plugin that the user sees under its name, such as who it is signed in
    * as or that a key was refused, until the next call sets another; null or an empty text clears
@@ -580,7 +934,11 @@ export interface KettuCalls {
     args: []
     result: RemoteInboxStatus
   }
-  /** 需要 `remote.stream` 权限：经流式数据面将本机可读普通文件发往目标已配对主机收件箱。 */
+  /**
+   * Needs `remote.stream`: consumes a plugin-owned one-time file handle (from `network.download`,
+   * up to 10 MB) and streams it over the Data Lane to the target paired host's inbox. Raw local
+   * filesystem paths are rejected.
+   */
   'remote.inbox.send': {
     args: [params: RemoteInboxSendInput]
     result: RemoteInboxSendResult
@@ -589,6 +947,41 @@ export interface KettuCalls {
   'remote.stream.send': {
     args: [params: RemoteStreamSendInput]
     result: null
+  }
+  /**
+   * Needs `usage.read`: returns read-only cached per-account subscription quota snapshots on this
+   * host without making upstream provider requests, using opaque non-PII account keys.
+   */
+  'usage.limits.list': {
+    args: [options?: UsageLimitsListOptions]
+    result: UsageLimitsListResult
+  }
+  /**
+   * Needs `providers.read`: returns sanitized summaries of configured Model Providers on this host
+   * (id, name, presetId, isLocal, endpoints, enabled model ids — never API keys or custom headers).
+   */
+  'providers.list': {
+    args: []
+    result: PluginProviderSummary[]
+  }
+  /**
+   * For plugins declaring `quotaSource`: notifies the host (throttled to at most once every 5 s)
+   * that cached external quota cards should be re-read.
+   */
+  'quota.invalidate': {
+    args: []
+    result: { accepted: boolean }
+  }
+  /**
+   * Needs `projects.add`: asks the user in a confirmation card to add a local folder as a Kettu
+   * sidebar project. Unsafe paths (roots, system/secret/Kettu directories, traversal, symlink
+   * escapes) are refused before showing a card. Already-registered active projects return
+   * `already_registered` immediately without prompting; otherwise waits up to 90 seconds for the
+   * user to confirm or decline.
+   */
+  'projects.add': {
+    args: [options: ProjectAddInput]
+    result: ProjectAddResult
   }
 }
 
@@ -1132,6 +1525,8 @@ export interface KettuEvents {
   'botChannel.stop': { channel: string; connection?: string }
   /** Needs `bots.bridge`: deliver an outbound Bot reply or Routine failure alert back to the platform. */
   'botChannel.reply': BotChannelReplyEvent
+  /** Needs `bots.bridge`: hook to proactively push an outbound message to a paired channel target. */
+  'botChannel.send': BotChannelSendEvent
   /**
    * Needs `bots.bridge`: hook to check a connection. With `draft`, the credentials are being
    * entered and are kept only if this answers `ok` with an `identity`.
@@ -1156,6 +1551,22 @@ export interface KettuEvents {
   'sync.deleteItem': SyncBackendDeleteRequest
   /** 声明了 `syncBackend` 的插件事件：重置远端加密库并递增代次。 */
   'sync.resetVault': Record<string, never>
+  /** `memoryBackend` hook: probe backend health, counts, and quota (5,000 ms deadline). */
+  'memory.getStatus': Record<string, never>
+  /** `memoryBackend` hook: fetch bounded session-start context (1,500 ms fail-open deadline). */
+  'memory.getSessionContext': MemoryBackendSessionContextRequest
+  /** `memoryBackend` hook: list or semantically search memory entries for a scope. */
+  'memory.list': MemoryBackendListRequest
+  /** `memoryBackend` hook: read a single memory entry by ID. */
+  'memory.get': MemoryBackendGetRequest
+  /** `memoryBackend` hook: create a new memory entry. */
+  'memory.create': MemoryBackendCreateRequest
+  /** `memoryBackend` hook: update an existing memory entry by ID. */
+  'memory.update': MemoryBackendUpdateRequest
+  /** `memoryBackend` hook: delete an existing memory entry by ID. */
+  'memory.delete': MemoryBackendDeleteRequest
+  /** `quotaSource` hook: read external quota cards (10,000 ms hard deadline). */
+  'quota.read': QuotaSourceReadRequest
 }
 
 export interface Attachment {
@@ -1178,6 +1589,7 @@ export interface KettuHookResults {
   'mention.search': MentionSearchResult | void
   'mention.content': MentionContent | void
   'link.card': LinkCard | void
+  'botChannel.send': BotChannelSendResult | void
   'botChannel.test': BotChannelTestResult | void
   'sync.getStatus': SyncBackendStatus
   'sync.listItems': SyncBackendListResult
@@ -1185,6 +1597,14 @@ export interface KettuHookResults {
   'sync.putItem': SyncBackendPutResult
   'sync.deleteItem': SyncBackendDeleteResult
   'sync.resetVault': SyncBackendResetResult
+  'memory.getStatus': MemoryBackendStatusResult
+  'memory.getSessionContext': MemoryBackendSessionContextResult
+  'memory.list': MemoryBackendListResult
+  'memory.get': MemoryBackendEntry | null
+  'memory.create': MemoryBackendWriteResult
+  'memory.update': MemoryBackendWriteResult
+  'memory.delete': MemoryBackendDeleteResult
+  'quota.read': ExternalQuotaResponse
 }
 
 /**
@@ -1219,6 +1639,21 @@ export type PluginLocaleTexts = string | Record<string, string>
 export type PluginCategory =
   'bots' | 'notifications' | 'devtools' | 'productivity' | 'integration' | 'desktop' | (string & {})
 
+/** Localized catalog metadata for one BCP-47 language tag (`locales` or `i18n`). */
+export type PluginManifestLocaleEntry = Record<string, string> & {
+  name?: string
+  title?: string
+  description?: string
+  summary?: string
+  about?: string
+}
+
+/** Localized catalog metadata keyed by BCP-47 language tag (such as `en` or `zh-CN`). */
+export type PluginManifestLocales = Record<string, PluginManifestLocaleEntry>
+
+/** Tier 3 native plugin declaration under `extensions["sh.kettu"].native`. */
+export type PluginManifestNative = boolean | Record<string, unknown>
+
 /** 插件可在清单 `permissions` 中声明的白名单权限。 */
 export type PluginPermission =
   | 'sessions.summary'
@@ -1234,6 +1669,10 @@ export type PluginPermission =
   | 'remote.hosts'
   | 'remote.stream'
   | 'remote.forward'
+  | 'desktop.control'
+  | 'usage.read'
+  | 'providers.read'
+  | 'projects.add'
   | `network:${string}`
 
 /** 插件在清单中声明的一条设置项。 */
@@ -1336,6 +1775,7 @@ export interface PluginManifestBotChannelCapabilities {
   replyModes?: BotChannelReplyMode[]
   scopes?: boolean
   sharedApp?: boolean
+  proactiveSend?: boolean
 }
 
 /** 插件在清单 `botChannels` 中声明的双向 Bot 渠道（需 `bots.bridge` 权限）。 */
@@ -1360,6 +1800,26 @@ export interface PluginManifestSyncBackend {
   description?: PluginLocaleTexts
 }
 
+/** Capability flags declared by a pluggable memory backend. */
+export interface PluginManifestMemoryBackendCapabilities {
+  semanticSearch: boolean
+  write: boolean
+  update: boolean
+  delete: boolean
+  sessionContext: boolean
+}
+
+/** Pluggable memory storage backend declared under `extensions["sh.kettu"].memoryBackend` (requires `script`). */
+export interface PluginManifestMemoryBackend {
+  /** Short backend ID matching `/^[a-z][a-z0-9-]{0,39}$/`; normalized as `plugin:<pluginId>:<id>`. */
+  id: string
+  title: PluginLocaleTexts
+  description?: PluginLocaleTexts
+  /** Non-empty unique subset of `['global', 'project', 'bot']`. */
+  layers: MemoryBackendLayer[]
+  capabilities: PluginManifestMemoryBackendCapabilities
+}
+
 /** `plugin.json` 中 `extensions["sh.kettu"]` 命名空间的完整扩展配置。 */
 export interface KettuPluginExtension {
   /** 扩展格式版本，目前固定为 1。 */
@@ -1368,6 +1828,12 @@ export interface KettuPluginExtension {
   kettu?: string
   /** 可选插件分类。 */
   category?: PluginCategory
+  /** Optional keyword tags for catalog discovery (at most 12 tags, 32 characters each). */
+  tags?: string[]
+  /** Optional localized metadata overrides keyed by BCP-47 language tag. */
+  locales?: PluginManifestLocales
+  /** Optional Tier 3 native plugin declaration (official signed channel). */
+  native?: PluginManifestNative
   /** 按语言覆盖插件标题。 */
   title?: PluginLocaleTexts
   /** 按语言覆盖插件简介。 */
@@ -1398,6 +1864,90 @@ export interface KettuPluginExtension {
   botChannels?: PluginManifestBotChannel[]
   /** 可插拔 E2EE 云同步存储后端声明（需同时提供 `script`）。 */
   syncBackend?: PluginManifestSyncBackend
+  /** Pluggable memory backend declaration (requires `script`). */
+  memoryBackend?: PluginManifestMemoryBackend
+  /** Pluggable external quota source declaration (requires `script`). */
+  quotaSource?: PluginManifestQuotaSource
+}
+
+/** Manifest declaration for `extensions["sh.kettu"].quotaSource`. */
+export interface PluginManifestQuotaSource {
+  /** Short stable identifier (`^[a-z][a-z0-9-]{0,39}$`). */
+  id: string
+  /** Localized display title shown in Usage › Plan quota and Marketplace. */
+  title: PluginLocaleTexts
+  /** Optional localized description. */
+  description?: PluginLocaleTexts
+  /** Optional minimum refresh interval in seconds (clamped by host to `[15, 3600]`). */
+  minRefreshSeconds?: number
+}
+
+/** Sanitized Model Provider summary returned by `providers.list` (never contains secrets). */
+export interface PluginProviderSummary {
+  id: string
+  name: string
+  kind: 'preset' | 'custom' | 'local' | 'plugin'
+  presetId: string | null
+  isLocal: boolean
+  endpoints: Partial<Record<'anthropic' | 'chat' | 'responses' | 'gemini', string>>
+  models: string[]
+}
+
+/** Payload delivered to a `quotaSource` plugin's `quota.read` hook. */
+export interface QuotaSourceReadRequest {
+  reason: 'open' | 'manual' | 'poll' | 'invalidate'
+  force: boolean
+  now: number
+}
+
+/** One quota window inside an external quota card. */
+export interface ExternalQuotaWindow {
+  window: string
+  label: string
+  usedPercent: number | null
+  resetsAt: number | null
+  state: 'ok' | 'warning' | 'reached'
+  observedAt: number
+  amount?: { used: number; total: number; unit: string }
+  models?: string[]
+  extraUsage?: true
+}
+
+/** One balance entry inside an external quota card. */
+export interface ExternalQuotaBalance {
+  label: string
+  amount: number
+  currency: string
+}
+
+/** One external quota card returned by `quota.read` (schema v1). */
+export interface ExternalQuotaCardInput {
+  id: string
+  title: string
+  brand?: string | null
+  tier?: string | null
+  pooled?: { count: number } | null
+  /**
+   * Optional SHA-256 hex of `kettu:quota-account:v1\0<canonicalBrand>\0<email.toLowerCase()>`
+   * computed with `kettu.call('crypto.sha256', ...)` for zero-PII N-to-1 deduplication.
+   */
+  accountIdentityHash?: string | null
+  limits: ExternalQuotaWindow[]
+  balances?: ExternalQuotaBalance[]
+  state?: 'ready' | 'stale' | 'error'
+  error?: string | null
+  observedAt: number
+  route?: {
+    providerId?: string | null
+    active?: boolean
+  } | null
+}
+
+/** Standard v1 response returned by `quota.read` hooks and HTTP `GET /v1/kettu/quotas`. */
+export interface ExternalQuotaResponse {
+  version: 1
+  nextRefreshSeconds?: number
+  cards: ExternalQuotaCardInput[]
 }
 
 /** Agent Plugins 顶层 `plugin.json` 清单类型定义。 */
@@ -1421,6 +1971,10 @@ export interface PluginManifest {
   keywords?: string[]
   /** 可选插件目录分类。 */
   category?: PluginCategory
+  /** Optional localized metadata keyed by BCP-47 language tag. */
+  locales?: PluginManifestLocales
+  /** Optional localized metadata alias keyed by BCP-47 language tag. */
+  i18n?: PluginManifestLocales
   extensions?: {
     'sh.kettu'?: KettuPluginExtension
     [namespace: string]: unknown

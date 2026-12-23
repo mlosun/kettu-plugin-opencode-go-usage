@@ -61,7 +61,19 @@
           "icon": "list",
           "page": true
         }
-      ]
+      ],
+      "quotaSource": {
+        "id": "opencode-go",
+        "title": {
+          "zh-CN": "OpenCode Go",
+          "en": "OpenCode Go"
+        },
+        "description": {
+          "zh-CN": "把 OpenCode Go 套餐三个窗口的额度显示在 Kettu 用量页",
+          "en": "Shows OpenCode Go plan quotas in Kettu's Usage page"
+        },
+        "minRefreshSeconds": 300
+      }
     }
   }
 }

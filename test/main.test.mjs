@@ -313,6 +313,129 @@ test('有缓存时接口失败：保留旧行并标「上次查询」', async ()
   assert.equal(calls.filter(([n]) => n === 'network.fetch').length, 2)
 })
 
+// ---------- 原生套餐额度（quota.read） ----------
+
+test('quota.read 成功：返回 ready 卡、三条 limit，observedAt 用快照时间，并更新 status 行', async () => {
+  const { state, emit } = loadPlugin({ fetchResult: { status: 200, body: BODY } })
+  const out = await emit('quota.read', { reason: 'open', force: false, now: NOW })
+  assert.equal(out.version, 1)
+  assert.equal(out.cards.length, 1)
+  const card = out.cards[0]
+  const saved = state.storage.get('cache')
+  assert.equal(card.id, 'opencode-go')
+  assert.equal(card.title, 'OpenCode Go')
+  assert.equal(card.brand, 'opencode')
+  assert.equal(card.state, 'ready')
+  assert.equal(card.error, undefined)
+  assert.equal(card.observedAt, saved.fetchedAt)
+  assert.deepEqual(card.limits, [
+    {
+      window: 'rolling',
+      label: '5 小时',
+      usedPercent: 12,
+      resetsAt: NOW + 2 * H + 15 * M,
+      state: 'ok',
+      observedAt: saved.fetchedAt,
+    },
+    {
+      window: 'weekly',
+      label: '每周',
+      usedPercent: 32,
+      resetsAt: NOW + 19 * H,
+      state: 'ok',
+      observedAt: saved.fetchedAt,
+    },
+    {
+      window: 'monthly',
+      label: '每月',
+      usedPercent: 37,
+      resetsAt: Date.parse('2027-01-13T00:00:00Z'),
+      state: 'ok',
+      observedAt: saved.fetchedAt,
+    },
+  ])
+  assert.deepEqual(state.status, ['月额度 37%'])
+})
+
+test('quota.read：80% 预警、100% 或异常 status 记 reached', async () => {
+  const body = JSON.stringify({
+    usage: {
+      rolling: { percent: 50, status: 'limited', resetsAt: NOW + H },
+      weekly: { percent: 80, status: 'ok', resetsAt: NOW + 2 * D },
+      monthly: { percent: 100, status: 'ok', resetsAt: NOW + 10 * D },
+    },
+  })
+  const { emit } = loadPlugin({ fetchResult: { status: 200, body } })
+  const out = await emit('quota.read', { reason: 'poll', force: false, now: NOW })
+  const states = out.cards[0].limits.map((limit) => [limit.window, limit.state])
+  assert.deepEqual(states, [
+    ['rolling', 'reached'],
+    ['weekly', 'warning'],
+    ['monthly', 'reached'],
+  ])
+})
+
+test('quota.read：有缓存时接口失败返回 stale 卡，沿用缓存 limits 与缓存时间', async () => {
+  const { state, emit } = loadPlugin({ fetchResult: { status: 200, body: BODY } })
+  await emit('quota.read', { reason: 'open', force: false, now: NOW })
+  const cachedAt = NOW - 180_000
+  const saved = state.storage.get('cache')
+  state.storage.set('cache', { ...saved, fetchedAt: cachedAt })
+  state.fetchResult = { status: 401, body: '{"error":"bad token oc_sk_test"}' }
+  const out = await emit('quota.read', { reason: 'poll', force: false, now: NOW })
+  const card = out.cards[0]
+  assert.equal(card.state, 'stale')
+  assert.equal(card.error, 'API key 不对，请到插件设置里改')
+  assert.equal(card.observedAt, cachedAt)
+  assert.equal(card.limits.length, 3)
+  assert.equal(card.limits[0].usedPercent, 12)
+  assert.equal(card.limits[0].observedAt, cachedAt)
+})
+
+test('quota.read：无缓存时失败返回 error 卡，limits 为空、observedAt 用请求时间', async () => {
+  const { emit } = loadPlugin({ fetchResult: { status: 502, body: '' } })
+  const out = await emit('quota.read', { reason: 'manual', force: true, now: NOW })
+  const card = out.cards[0]
+  assert.equal(card.state, 'error')
+  assert.equal(card.error, '接口返回 HTTP 502，稍后再试')
+  assert.deepEqual(card.limits, [])
+  assert.equal(card.observedAt, NOW)
+})
+
+test('quota.read：没填 key 返回 error 卡与提示文案，且不发起联网', async () => {
+  const { calls, emit } = loadPlugin({ fetchResult: { status: 200, body: BODY }, key: null })
+  const out = await emit('quota.read', { reason: 'open', force: false, now: NOW })
+  const card = out.cards[0]
+  assert.equal(card.state, 'error')
+  assert.equal(card.error, '还没填 API key，请到插件设置里粘一个')
+  assert.deepEqual(card.limits, [])
+  assert.equal(card.observedAt, NOW)
+  assert.equal(calls.filter(([name]) => name === 'network.fetch').length, 0)
+})
+
+test('quota.read：错误卡不泄露 key 与响应体', async () => {
+  const { emit } = loadPlugin({
+    fetchResult: { status: 401, body: '{"error":"bad token oc_sk_test secret-body-marker"}' },
+  })
+  const out = await emit('quota.read', { reason: 'open', force: false, now: NOW })
+  const serialized = JSON.stringify(out)
+  assert.equal(out.cards[0].error, 'API key 不对，请到插件设置里改')
+  assert.equal(serialized.includes('oc_sk_test'), false)
+  assert.equal(serialized.includes('secret-body-marker'), false)
+})
+
+test('quota.read：status 行写入失败不影响卡片返回', async () => {
+  const { emit } = loadPlugin({ fetchResult: { status: 200, body: BODY } })
+  const realCall = globalThis.kettu.call
+  globalThis.kettu.call = async (name, ...args) => {
+    if (name === 'status.set') throw new Error('status unavailable')
+    return realCall(name, ...args)
+  }
+  const out = await emit('quota.read', { reason: 'open', force: false, now: NOW })
+  assert.equal(out.cards[0].state, 'ready')
+  assert.equal(out.cards[0].limits.length, 3)
+})
+
 // ---------- 清单与脚本对得上 ----------
 
 test('plugin.json 与脚本对得上：只有联网权限与两个列表视图，没有工具和详情视图', async () => {
@@ -340,4 +463,26 @@ test('plugin.json 与脚本对得上：只有联网权限与两个列表视图�
   assert.equal(manifest.$schema, 'https://agent-plugins.org/schemas/1.1.0/plugin.schema.json')
   assert.equal(manifest.displayName, 'OpenCode Go 用量')
   assert.equal(ext.title['zh-CN'], 'OpenCode Go 用量')
+})
+
+test('plugin.json 声明了原生 quotaSource，权限与两个视图保持不变', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const manifest = JSON.parse(await readFile(new URL('../plugin.json', import.meta.url), 'utf8'))
+  const ext = manifest.extensions['sh.kettu']
+  assert.deepEqual(ext.quotaSource, {
+    id: 'opencode-go',
+    title: { 'zh-CN': 'OpenCode Go', en: 'OpenCode Go' },
+    description: {
+      'zh-CN': '把 OpenCode Go 套餐三个窗口的额度显示在 Kettu 用量页',
+      en: "Shows OpenCode Go plan quotas in Kettu's Usage page",
+    },
+    minRefreshSeconds: 300,
+  })
+  assert.deepEqual(ext.permissions, ['network:opencode.ai'])
+  assert.deepEqual(
+    ext.views.map((v) => v.id),
+    ['usage', 'usage-page'],
+  )
+  assert.equal(ext.views[0].pane, true)
+  assert.equal(ext.views[1].page, true)
 })

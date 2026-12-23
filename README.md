@@ -1,7 +1,8 @@
 # kettu-plugin-opencode-go-usage
 
 Kettu 插件：用个人 API key 查 **OpenCode Go** 套餐 **5H / 1W / 1M** 三个窗口的**用量进度**与**时间进度**。
-不依赖 OpenCode CLI——Kettu 原生「用量」页的 Go 额度只在 OpenCode Agent 里读，主力用其他 Agent 时那张卡片是空的。
+不依赖 OpenCode CLI——除了插件自己的面板、主页和 status 行，还会通过 Kettu 原生 `quotaSource` 机制把同一份额度显示在
+Kettu 原生「用量 › 套餐额度」与侧边栏额度环里。
 
 **🎉 已在 Kettu Marketplace 上架**：`@mlosun/opencode-go-usage`，当前公开版本 `0.3.1`（审核已通过）。
 
@@ -28,14 +29,30 @@ Kettu 插件：用个人 API key 查 **OpenCode Go** 套餐 **5H / 1W / 1M** 三
 
 ## 放在哪 / 从哪进
 
-| 位置               | 插件里的声明                      | 入口                                                        |
-| ------------------ | --------------------------------- | ----------------------------------------------------------- |
-| 侧边面板（三行）   | 视图 `usage`（`pane: true`）      | 会话右侧面板的面板列表 →「插件」分组 → OpenCode Go 用量     |
-| 插件主页（三行）   | 视图 `usage-page`（`page: true`） | 市场 › 已安装 › 点「OpenCode Go 用量」；或 ⌘K 搜「API Key」 |
-| 一行「月额度 37%」 | `status.set`                      | 插件名下面                                                  |
+| 位置                 | 插件里的声明                      | 入口                                                        |
+| -------------------- | --------------------------------- | ----------------------------------------------------------- |
+| 侧边面板（三行）     | 视图 `usage`（`pane: true`）      | 会话右侧面板的面板列表 →「插件」分组 → OpenCode Go 用量     |
+| 插件主页（三行）     | 视图 `usage-page`（`page: true`） | 市场 › 已安装 › 点「OpenCode Go 用量」；或 ⌘K 搜「API Key」 |
+| 一行「月额度 37%」   | `status.set`                      | 插件名下面                                                  |
+| 原生额度卡（三窗口） | `quotaSource` + `quota.read`      | Kettu 原生「用量 › 套餐额度」与侧边栏额度环                 |
 
 每行显示：标题（5 小时 / 每周 / 每月）、徽标（正常 / 预警 / 已用尽）、副标题 `时间 55% · 重置还剩 2 小时 15 分`、行末 `用量 12%`。
 没有详情页、没有 Search 动作、没有 agent 工具、也没有自己的刷新按钮（用 Kettu 视图右上角自带的那个）。
+
+### 原生额度卡
+
+`plugin.json` 声明 `quotaSource`（`id: "opencode-go"`，`minRefreshSeconds: 300`，即最多每 5 分钟轮询一次），
+脚本监听 `quota.read` 返回 schema v1 响应：
+
+- 成功 → 卡片 `state: 'ready'`，三条 limit（`rolling` / `weekly` / `monthly`），`observedAt` 用本次查询时间
+- 失败但有上次缓存 → `state: 'stale'`，沿用缓存里的 limits 与缓存时间，`error` 用现有中文错误文案
+- 失败且无缓存 → `state: 'error'`，`limits: []`，`error` 用现有中文错误文案，`observedAt` 用请求时间
+
+hook 永不抛错，错误文案不含 key 与响应体。limit 的 `state` 与徽标同一口径：≥80% → `warning`，
+≥100% 或接口 `status` 不是 `ok`/`warning` → `reached`，否则 `ok`。
+
+已知限制：插件没有申请 `providers.read`，所以不关联模型服务商路由、也不触发会话里的额度提示；
+如果本机同时在用 OpenCode 智能体自带的额度卡，两张卡可能并存显示（暂不做跨来源去重）。
 
 ## 口径
 
@@ -43,7 +60,8 @@ Kettu 插件：用个人 API key 查 **OpenCode Go** 套餐 **5H / 1W / 1M** 三
   （重置于 29–31 号时起点夹到上月最后一天，算不出退回 30 天）
 - `resetsAt` 已过期 → 时间进度 100%；缺失 → `时间 —`
 - 徽标：用量 ≥ 80% 预警；≥ 100% 或接口 `status` 不是 `ok`/`warning` 已用尽；否则正常
-- 每次打开或刷新都真查接口；失败退回上次结果并在副标题加 `· 上次查询 3 分钟前`
+- 原生额度卡 limit 的 `state`：与徽标同口径映射为 `warning` / `reached` / `ok`
+- 每次打开或刷新都真查接口；失败退回上次结果并在副标题加 `· 上次查询 3 分钟前`（原生卡片则标 `stale`）
 
 ## 错误文案
 
@@ -61,7 +79,7 @@ npm test            # node --test test/：假 kettu 驱动 main.js
 
 **插件目录里别装 `node_modules`**：Kettu 装「从文件夹」的插件会遍历整个目录，遇到任何符号链接就拒装
 （pnpm 的 `node_modules/.pnpm/...` 全是链接），所以类型检查走 `npx --package typescript`，不在本地装依赖。
-`index.d.ts` 拷自 Kettu `packages/plugin-api`（MIT），Kettu 更新后换一份新的即可。
+`index.d.ts` 拷自 Kettu `packages/plugin-api`（MIT，当前取自 `v0.1.97`），Kettu 更新后换一份新的即可。
 
 ## 文档
 
